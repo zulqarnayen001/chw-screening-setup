@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Practice: start a screening · sample data</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Figtree:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="uu.css">
+</head>
+<body>
+<div id="fit">
+  <div id="stage">
+    <div id="bar"></div>
+    <div id="cam"><div id="app"></div></div>
+    <div id="hud"></div>
+  </div>
+</div>
+<script src="uu.js"></script>
+<script src="sim.js"></script>
+<script>if (new URLSearchParams(location.search).get('mode') === 'film') ['film_data.js', 'film.js'].forEach(function (f) { var s = document.createElement('script'); s.src = f; s.async = false; document.body.appendChild(s); });</script>
+</body>
+</html>

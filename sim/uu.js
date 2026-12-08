@@ -27,6 +27,9 @@
         { type: 'home', primary: true, l1: '95 SAMPLE ST', l2: 'APT 5C', city: 'BRONX', st: 'NY', zip: '10451', county: 'Bronx County' }
       ],
       enhanced: ['Medicaid High Utilizer'],
+      /* a second person with the same name, so the learner has to compare the records with the list (scored practice) */
+      also: { before: true, dobShort: '11/2/1995', medicaid: 'GH13579J', phone: '(718) 555-0190',
+        addr: [{ type: 'home', primary: true, l1: '212 PRACTICE RD', l2: 'APT 3A', city: 'BRONX', st: 'NY', zip: '10458', county: 'Bronx County' }] },
       ins: [
         { plan: 'Sample Health Plan (NY)', start: '1/1/2023', end: '12/31/2024' },
         { plan: 'Sample Health Plan (NY)', start: '1/1/2025', end: '12/31/9999', current: true, upd: 'Last updated via roster ingestion on September 5, 2026 at 11:21 pm' }
@@ -41,6 +44,8 @@
         { type: 'home', primary: true, l1: '28 DEMO BLVD', l2: 'APT 11', city: 'JAMAICA', st: 'NY', zip: '11432', county: 'Queens County' }
       ],
       enhanced: [],
+      also: { before: false, dobShort: '7/12/1994', medicaid: 'JK97531L', phone: '(347) 555-0186',
+        addr: [{ type: 'home', primary: true, l1: '71 TRIAL CT', l2: 'APT 6', city: 'JAMAICA', st: 'NY', zip: '11435', county: 'Queens County' }] },
       ins: [
         { plan: 'Sample Health Plan (NY)', start: '4/1/2024', end: '3/31/2025' },
         { plan: 'Sample Health Plan (NY)', start: '4/1/2025', end: '12/31/9999', current: true, upd: 'Last updated via roster ingestion on September 5, 2026 at 11:21 pm' }
@@ -102,13 +107,16 @@
   const addrBlock = (a) => `<div class="grp"><em>${a.type}${a.primary ? ' (primary)' : ''}</em><br>${a.l1}<br>${a.l2}<br>${a.city}, ${a.st} ${a.zip}<br><em style="display:inline-block;margin-top:6px">county</em><br>${a.county}</div>`;
 
   function results() {
+    const rec = (r, n, own) => `<div class="rec" ${own ? 'id="recCard"' : 'id="recOther"'}><div class="hd">${n}: ${esc(M.first)} ${esc(M.last)}</div><div class="bd"><dl style="margin:0">
+        <dt>Date of Birth</dt><dd><b ${own ? 'id="recDob"' : ''}>${r.dobShort}</b></dd><dt>Medicaid ID</dt><dd>${r.medicaid}</dd>
+        <dt>Phone</dt><dd><b ${own ? 'id="recPhone"' : ''}>${r.phone}</b> <em>mobile (primary)</em></dd><dt>Address</dt><dd>${r.addr.map(addrBlock).join('')}</dd></dl>
+        <div class="use"><button class="btn" ${own ? 'id="btnUse" data-act="use"' : 'id="btnUseOther" data-act="useOther"'}>Use This Record</button></div></div></div>`;
+    const two = M.also, first = two && two.before;
+    const cards = !two ? rec(M, 1, true) : `<div class="recs">${first ? rec(two, 1, false) + rec(M, 2, true) : rec(M, 1, true) + rec(two, 2, false)}</div>`;
     return `<div id="content"><div class="wrap" style="padding-top:0"><div class="card c-pad" style="border-top:0;padding-top:12px">
-      <p class="found">You searched for ${esc(M.first)} ${esc(M.last)}, born ${M.dob}.<br>We found 1 records that might be a match. If one of the existing records is your client, click Use This Record.<br>Click Create New Client to create a new record.</p>
+      <p class="found">You searched for ${esc(M.first)} ${esc(M.last)}, born ${M.dob}.<br>We found ${two ? 2 : 1} records that might be a match. If one of the existing records is your client, click Use This Record.<br>Click Create New Client to create a new record.</p>
       <h3 class="ex">Existing Records</h3>
-      <div class="rec" id="recCard"><div class="hd">1: ${esc(M.first)} ${esc(M.last)}</div><div class="bd"><dl style="margin:0">
-        <dt>Date of Birth</dt><dd><b id="recDob">${M.dobShort}</b></dd><dt>Medicaid ID</dt><dd>${M.medicaid}</dd>
-        <dt>Phone</dt><dd><b id="recPhone">${M.phone}</b> <em>mobile (primary)</em></dd><dt>Address</dt><dd>${M.addr.map(addrBlock).join('')}</dd></dl>
-        <div class="use"><button class="btn" id="btnUse" data-act="use">Use This Record</button></div></div></div>
+      ${cards}
       <p class="none">If none of the client records are your client, create a new one.</p>
       <div style="text-align:center"><button class="btn sec" id="btnCreateNew" data-act="createNew">Create New Client</button></div></div></div></div>`;
   }

@@ -91,17 +91,31 @@
     } catch (e) { /* no audio */ }
   }
 
+  let actx = null, blipAt = 0;
+  function blip(good) {                     // a soft two-note chime for a first-try check, one low note for a miss
+    if (!Voice.on || MUTE || Date.now() - blipAt < 220) return; blipAt = Date.now();
+    try {
+      const C = window.AudioContext || window.webkitAudioContext; actx = actx || new C(); if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime;
+      (good ? [[660, 0], [880, 0.09]] : [[233, 0]]).forEach(([f, d]) => {
+        const o = actx.createOscillator(), g = actx.createGain(); o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t + d); g.gain.linearRampToValueAtTime(0.055, t + d + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + d + (good ? 0.24 : 0.3));
+        o.connect(g); g.connect(actx.destination); o.start(t + d); o.stop(t + d + 0.34);
+      });
+    } catch (e) { /* no audio */ }
+  }
+
   /* ---------- shared pieces ---------- */
-  function listCard(m, id) {
+  function listCard(m, id, short) {      // short: the name is in the header, so only the two details to compare
     const row = (k, label, v) => `<tr data-k="${k}"><td>${label}</td><td class="v">${v}<i>✓</i></td></tr>`;
     return `<div class="lcard"><div class="lc-h"><img src="img/${id}.jpg" alt=""><div><span>From your list</span><b>${m.first} ${m.last}</b></div></div>
-      <table>${row('first', 'First name', m.first)}${row('last', 'Last name', m.last)}${row('dob', 'Date of birth', m.dob)}${row('phone', 'Phone', m.phone)}</table></div>`;
+      <table>${short ? '' : row('first', 'First name', m.first) + row('last', 'Last name', m.last)}${row('dob', 'Date of birth', m.dob)}${row('phone', 'Phone', m.phone)}</table></div>`;
   }
   function overlay(html) { const o = el('ov', `<div class="box" role="dialog" aria-modal="true">${html}</div>`); stage.appendChild(o); const b = o.querySelector('button'); if (b) b.focus({ preventScroll: true }); return o; }      // a long result list opens at the top, on the score
   const canFs = !!(document.documentElement.requestFullscreen && document.fullscreenEnabled !== false);
   const goFs = () => { try { const p = document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* not allowed */ } };
-  function bar(title) {
-    $('#bar').innerHTML = `<span class="t">${title}</span><div class="ph">${PH.map((p) => `<span>${p}</span>`).join('')}</div>
+  function bar(title, scored) {      // scored: the stage names would give the order away, so the bar shows the live score instead
+    $('#bar').innerHTML = `<span class="t">${title}</span>${scored ? `<div class="sc" id="sc" role="img"><span class="sc-l">First-try score</span><div class="pips">${'<i></i>'.repeat(10)}</div><span class="sc-n"><b id="scN">0</b> / 100</span><span class="sc-p" id="scP"></span></div>` : `<div class="ph">${PH.map((p) => `<span>${p}</span>`).join('')}</div>`}
       <button id="bRestart" title="Start this practice again">Restart</button>${canFs ? '<button id="bFull">Full screen</button>' : ''}`;
     $('#bRestart').onclick = () => location.reload();
     const f = $('#bFull'); if (!f) return;
@@ -110,7 +124,7 @@
   }
   function setPhase(on) { document.querySelectorAll('#bar .ph span').forEach((s, i) => { s.className = i < on ? 'done' : i === on ? 'on' : ''; }); }
   const report = (data) => { try { window.parent.postMessage(Object.assign({ source: 'uu-practice' }, data), '*'); } catch (e) { /* standalone */ } };
-  const soundBtn = () => `<button class="c-ic ${Voice.on ? '' : 'off'}" id="cSound" aria-pressed="${Voice.on}" aria-label="Coach voice" title="${Voice.on ? 'Turn my voice off' : 'Turn my voice on'}">${Voice.on ? IC.on : IC.off}</button>`;
+  const soundBtn = (plain) => `<button class="c-ic ${Voice.on ? '' : 'off'}" id="cSound" aria-pressed="${Voice.on}" aria-label="${plain ? 'Sound' : 'Coach voice'}" title="${plain ? (Voice.on ? 'Turn the sound off' : 'Turn the sound on') : (Voice.on ? 'Turn my voice off' : 'Turn my voice on')}">${Voice.on ? IC.on : IC.off}</button>`;
   function wireSound(card) {
     card.querySelector('#cSound').onclick = () => { Voice.set(!Voice.on); const b = card.querySelector('#cSound'); b.outerHTML = soundBtn(); wireSound(card); if (Voice.on) Voice.replay(); card.querySelector('#cSound').focus(); };
     const r = card.querySelector('#cReplay'); if (r) r.onclick = () => { if (!Voice.on) { Voice.set(true); card.querySelector('#cSound').outerHTML = soundBtn(); wireSound(card); } Voice.replay(); };
@@ -299,56 +313,95 @@
       ['accept', 'Accept the screening\'s consent message', 'Accept opens the screening. If you can\'t reach the member, backing out of the screening cancels the consent.'],
       ['call', 'Pick the right number, and leave the questions for the call', `${His} number is at the top of ${his} page and on your list. The questions are for your conversation with ${his === 'his' ? 'him' : 'her'}.`]
     ];
-    const miss = {}, ans = {}; let msg = null, streak = 0, startedAt = 0, sawProfile = false, gate = false, asked = '';
-    const correct = { enh: enh ? 'enhanced' : 'standard', ins: 'active' };
-    const card = el('coach do', `<div class="c-head"><div class="ico">${IC.task}</div><div class="who"><b>Your task</b><span>Scored &middot; no coach</span></div></div><div class="c-body" aria-live="polite"></div>`);
+    const miss = {}, ans = {}, hit = {}; let msg = null, streak = 0, startedAt = 0, sawProfile = false, gate = false, asked = '', latest = [], shown = '', showAll = false, gnote = '';
+    const correct = { enh: enh ? 'enhanced' : 'standard', ins: 'active' }, PTS = 100 / C.length;
+    const SHORT = { start: 'Starting the screening', find: 'Searching for the member', use: 'Choosing the record', save: 'Saving the record as it is', skip: 'Skipping consent for now',
+      order: 'Checking the profile first', enh: 'Standard or enhanced', ins: 'Coverage active or not', accept: 'Accepting the consent message', call: 'Choosing the number to call' };
+    const card = el('coach do', `<div class="c-head"><div class="ico">${IC.task}</div><div class="who"><b>Your task</b><span>Scored &middot; no coach</span></div>${soundBtn(true)}</div><div class="c-body" aria-live="polite"></div>`);
     hud.appendChild(card);
+    const wireSnd = () => { card.querySelector('#cSound').onclick = () => { Voice.set(!Voice.on); card.querySelector('#cSound').outerHTML = soundBtn(true); wireSnd(); card.querySelector('#cSound').focus(); }; };
+    wireSnd();
     const body = card.querySelector('.c-body');
     const phase = () => (A.st.screen === 'dashboard' || A.st.screen === 'search' || A.st.screen === 'results' ? 0 : A.st.screen === 'update' || A.st.screen === 'consent' ? 1 : A.st.scr === 'screen' ? 4 : A.st.scr === 'consent' || (ans.enh && ans.ins) ? 3 : 2);
     const stageSel = () => (A.st.screen === 'dashboard' ? (A.st.menu ? '#miScreening' : '#btnPlus') : A.st.screen === 'search' ? '#btnSearch' : A.st.screen === 'results' ? '#btnUse' : A.st.screen === 'update' ? '#btnSave' : A.st.screen === 'consent' ? '#lnkSkip'
       : A.st.scr === 'screen' ? '' : A.st.scr === 'consent' ? '#btnAccept' : !sawProfile ? '#tab-profile' : gate && !ans.enh ? (A.st.tab === 'profile' ? '#secEnhanced' : '#tab-profile') : gate && !ans.ins ? (A.st.tab === 'profile' ? '#insCurrent' : '#tab-profile') : A.st.tab === 'screenings' ? '#btnAddScreening' : '#tab-screenings');
+
+    /* the live score: ten checks, ten points each, and a check earns its points only on the first try */
+    const lostPts = () => Object.keys(miss).length * PTS, canPass = () => 100 - lostPts() >= PASS;
+    function score(changed) {
+      const pips = document.querySelectorAll('#bar .pips i'); let pts = 0;
+      C.forEach((c, j) => {
+        const k = c[0], st = miss[k] ? 'no' : hit[k] ? 'ok' : ''; if (st === 'ok') pts += PTS;
+        const e = pips[j]; if (!e) return;
+        e.className = st + (changed && changed.includes(k) ? ' pop' : ''); e.textContent = st === 'ok' ? '✓' : st === 'no' ? '!' : '';
+      });
+      pts = Math.round(pts);
+      const nEl = $('#scN'), pEl = $('#scP'), sc = $('#sc');
+      if (nEl) nEl.textContent = pts;
+      if (pEl) { pEl.textContent = canPass() ? `${PASS} to pass` : `Under ${PASS} this run`; pEl.className = 'sc-p' + (canPass() ? '' : ' under'); }
+      if (sc) sc.setAttribute('aria-label', `First-try score: ${pts} of 100. ${canPass() ? `You need ${PASS} to pass.` : `This run can't reach ${PASS}.`}`);
+    }
+    function lose(k) { if (miss[k]) return; miss[k] = 1; latest = [k]; blip(false); score([k]); }
+    function mark(ids) { ids.forEach((k) => { hit[k] = 1; }); latest = ids; if (!ids.some((k) => miss[k])) blip(true); score(ids); }
+    function checks() {
+      const touched = C.map((c) => c[0]).filter((k) => hit[k] || miss[k]), lost = Object.keys(miss).length;
+      const row = (k, full) => `<div class="chk ${miss[k] ? 'no' : 'ok'}"><i>${miss[k] ? '!' : '✓'}</i><span>${SHORT[k]}${full ? `<small>${miss[k] ? 'Not the first time' : 'Right the first time'}</small>` : ''}</span><em>${miss[k] ? '0' : '+' + PTS}</em></div>`;
+      const key = latest.join() + showAll, fresh = key !== shown; shown = key;
+      return `<div class="chk-box${fresh ? ' new' : ''}"><div class="chk-h"><span>Your checks</span>${touched.length > 1 ? `<button data-all="1" aria-expanded="${showAll}">${showAll ? 'Show the latest' : `Show all ${touched.length}`}</button>` : ''}</div>
+        ${!touched.length ? `<p class="chk-idle">Ten checks, ten points each. A check counts only when you get it right the first time.</p>` : showAll ? touched.map((k) => row(k)).join('') : latest.map((k) => row(k, 1)).join('')}
+        ${canPass() ? '' : `<p class="chk-note">You've missed ${lost} checks, so this run can't reach ${PASS}. Finish it for the practice, or choose Restart.</p>`}</div>`;
+    }
     function draw() {
       setPhase(phase());
       const row = (k, label, opts) => `<p>${label}</p><div class="rowb" style="margin-bottom:12px">${opts.map((o) => `<button class="${ans[k] === o[0] ? 'sel' : ''}" data-k="${k}" data-ans="${o[0]}">${o[1]}</button>`).join('')}</div>`;
       const final = A.st.screen === 'face' && A.st.scr === 'screen', gating = gate && !final && A.st.screen === 'face' && A.st.scr === 'list';
       const now = final ? 'final' : gating ? 'gate' : '';
-      body.innerHTML = `<p class="c-task">Set up the screening for ${n} ${m.last}, so it's ready when you call.</p>${listCard(m, id)}
+      const both = ans.enh && ans.ins;      // the note sits where the "answer here" label was, so the card never needs to scroll for it
+      const head = both ? '<div class="fb quiet" role="status" style="margin:0 0 12px">Both answers are in. Click Add New Screening again to open it.</div>'
+        : gnote === 'need' ? '<div class="fb" role="status" style="margin:0 0 12px">Answer both questions first. The answers are on the member\'s profile.</div>'
+        : `<p class="c-mode ans">${IC.down}Answer these two first</p>`;
+      body.innerHTML = `<p class="c-task">Set up ${n}'s screening.</p>${listCard(m, id, true)}${checks()}
         ${msg ? `<div class="fb ${msg.cls || ''}" role="status">${msg.t}</div>` : ''}
-        ${gating ? `<div class="ask"><p class="c-mode ans">${IC.down}Answer here</p>${row('enh', `Is ${n} a standard or an enhanced member?`, [['standard', 'Standard'], ['enhanced', 'Enhanced']])}${row('ins', `Is ${his} coverage active?`, [['active', 'Active'], ['inactive', 'Not active']])}</div>` : ''}
-        ${final ? `<div class="ask"><p class="c-mode ans">${IC.down}Answer here</p><p>The screening is open. Which number will you call?</p><div class="rowb">${PHONES.map((p) => `<button class="full" data-phone="${p}">${p}</button>`).join('')}</div></div>` : ''}
+        ${gating ? `<div class="ask">${head}${row('enh', `Is ${n} standard or enhanced?`, [['standard', 'Standard'], ['enhanced', 'Enhanced']])}${row('ins', `Is ${his} coverage active?`, [['active', 'Active'], ['inactive', 'Not active']])}</div>` : ''}
+        ${final ? `<div class="ask"><p class="c-mode ans">${IC.down}Answer here</p><p>Which number will you call?</p><div class="rowb">${PHONES.map((p) => `<button class="full" data-phone="${p}">${p}</button>`).join('')}</div></div>` : ''}
         ${streak >= 3 && stageSel() ? '<div class="rowb"><button data-show="1">Show me where</button></div>' : ''}`;
       if (now && now !== asked) { pulse(card, 2); body.scrollTop = body.scrollHeight; }
       asked = now;
     }
     body.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.phone) { if (b.dataset.phone !== m.phone) miss.call = 1; return finish(); }
-      if (b.dataset.ans) { ans[b.dataset.k] = b.dataset.ans; msg = ans.enh && ans.ins ? { t: 'Both answers are in. Click Add New Screening again to open it.', cls: 'quiet' } : null; return draw(); }      // answers can change until the screening opens
+      if (b.dataset.all) { showAll = !showAll; return draw(); }
+      if (b.dataset.phone) { if (b.dataset.phone !== m.phone) lose('call'); mark(['call']); return finish(); }
+      if (b.dataset.ans) { ans[b.dataset.k] = b.dataset.ans; msg = null; gnote = ''; return draw(); }      // answers can change until the screening opens
       if (b.dataset.show) { const t = stageSel(); setRings(t ? [{ sel: t }] : []); const e2 = t && $(t); if (e2 && e2.closest('#content')) e2.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => setRings([]), 5000); }
     });
-    function wrong(k, text) { if (k) miss[k] = 1; streak++; missAt(); msg = { t: text || 'That isn\'t the next step. Think back to how you set up Rosa\'s screening, then try again.' }; draw(); }
+    function wrong(k, text) { if (k) lose(k); streak++; missAt(); msg = { t: text || 'That isn\'t the next step. Think back to how you set up Rosa\'s screening, then try again.' }; draw(); }
     function ok() { streak = 0; msg = null; setRings([]); }
     A.onInput = () => {};
     A.onAct = (act) => {
-      const scr = A.st.screen;
       if (act === 'plus') { A.exec(act); return; }
-      if (act === 'menu:screening') { ok(); A.exec(act); return draw(); }
+      if (act === 'menu:screening') { ok(); mark(['start']); A.exec(act); return draw(); }
       if (act.startsWith('menu:')) return wrong('start');
-      if (act === 'search') { const f = A.st.f; if (!f.first.trim() || !f.last.trim() || f.dob.length < 10) { msg = { t: f.first.trim() && f.last.trim() ? 'Type the full date of birth, as mm/dd/yyyy.' : 'Fill in every field with a red asterisk first.', cls: 'quiet' }; return draw(); } if (A.exec(act)) { ok(); draw(); } else wrong('find', 'No matching record. Check what you typed against your list.'); return; }
-      if (act === 'use') { ok(); A.exec(act); return draw(); }
+      if (act === 'search') { const f = A.st.f; if (!f.first.trim() || !f.last.trim() || f.dob.length < 10) { msg = { t: f.first.trim() && f.last.trim() ? 'Type the full date of birth, as mm/dd/yyyy.' : 'Fill in every field with a red asterisk first.', cls: 'quiet' }; return draw(); } if (A.exec(act)) { ok(); mark(['find']); draw(); } else wrong('find', 'No matching record. Check what you typed against your list.'); return; }
+      if (act === 'use') { ok(); mark(['use']); A.exec(act); return draw(); }
       if (act === 'useOther') return wrong('use', `That ${n} ${m.last} has a different date of birth. Compare both records with your list.`);
       if (act === 'createNew') return wrong('use', `${n} already has a record here. Compare the records with your list.`);
-      if (act === 'save') { if (Object.keys(A.st.edits).length) { A.st.edits = {}; A.render(true); return wrong('save', 'You changed a field on this page, so it\'s been put back. The state provides this record.'); } ok(); A.exec(act); return setTimeout(draw, 1200); }
+      if (act === 'save') { if (Object.keys(A.st.edits).length) { A.st.edits = {}; A.render(true); return wrong('save', 'You changed a field on this page, so it\'s been put back. The state provides this record.'); } ok(); mark(['save']); A.exec(act); return setTimeout(draw, 1200); }
       if (act === 'goBack') return wrong('save');
-      if (act === 'skip') { ok(); A.exec(act); return draw(); }
+      if (act === 'skip') { ok(); mark(['skip']); A.exec(act); return draw(); }
       if (act === 'goForm') return wrong('skip', `You haven't spoken to ${n} yet, so there's no consent to record.`);
       if (act.startsWith('tab:')) { if (act === 'tab:profile') sawProfile = true; A.exec(act); if (msg && !msg.cls) msg = null; return draw(); }
       if (act === 'addScreening') {
-        if (ans.enh && ans.ins) { ['enh', 'ins'].forEach((k) => { if (ans[k] !== correct[k]) miss[k] = 1; }); ok(); A.exec(act); return draw(); }
-        if (!gate) { gate = true; if (!sawProfile) { miss.order = 1; streak++; msg = { t: 'Before you open a screening, you check two things on the member\'s profile. Find them, then answer below.' }; } else msg = { t: 'Two questions before the screening opens. Answer them here.' }; return draw(); }
-        msg = { t: 'Answer both questions first. The answers are on the member\'s profile.', cls: 'quiet' }; return draw();
+        if (ans.enh && ans.ins) { ['enh', 'ins'].forEach((k) => { if (ans[k] !== correct[k]) lose(k); }); ok(); mark(['enh', 'ins']); A.exec(act); return draw(); }
+        if (!gate) {
+          gate = true;
+          if (!sawProfile) { lose('order'); streak++; msg = { t: 'Before you open a screening, you check two things on the member\'s profile. Find them, then answer below.' }; }
+          else msg = null;
+          mark(['order']); return draw();
+        }
+        gnote = 'need'; msg = null; return draw();
       }
-      if (act === 'accept') { ok(); A.exec(act); return draw(); }
+      if (act === 'accept') { ok(); mark(['accept']); A.exec(act); return draw(); }
       if (act === 'decline') return wrong('accept', 'Declining closes the screening before you\'ve called.');
       if (act.startsWith('question:')) return wrong('call', 'Those questions are for the call. First, answer the question on this card.');
       if (act === 'tel') return;
@@ -358,6 +411,7 @@
       setRings([]);
       const got = C.filter((c) => !miss[c[0]]).length, pct = Math.round((got / C.length) * 100), pass = pct >= PASS;
       setPhase(5); body.innerHTML = `<p class="c-task">${pass ? 'Screening set up.' : 'Not passed yet.'}</p>`;
+      const pEl = $('#scP'); if (pEl) { pEl.textContent = pass ? 'Passed' : `Under ${PASS} this run`; pEl.className = 'sc-p ' + (pass ? 'won' : 'under'); }
       try { sessionStorage.setItem('uuDoN', String(tries + 1)); } catch (e) { /* private mode */ }
       report({ mode: 'do', done: true, score: pct, passed: pass, missed: Object.keys(miss), seconds: Math.round((Date.now() - startedAt) / 1000) });
       Voice.say(pass ? 'd_pass' : 'd_retry');
@@ -370,10 +424,11 @@
       o.querySelector('#again').onclick = () => location.reload();
       const nx = o.querySelector('#next'); if (nx) nx.onclick = () => { Voice.stop(); if (document.fullscreenElement) document.exitFullscreen(); report({ mode: 'do', next: true }); };
     }
-    A.reset(); A.render(); bar(`Scored practice: ${n} ${m.last}`); draw();
+    A.reset(); A.render(); bar(`Scored practice: ${n} ${m.last}`, true); score(); draw();
     const o = overlay(`<div class="hello"><img src="img/${id}.jpg" alt=""><div><p class="eyebrow">Scored practice</p><h2>Your turn: ${n} ${m.last}</h2>
       <p>${n} is next on your list. Set up ${his} screening the way you just practiced, so it's ready when you call.</p>
-      <p>There's no coach this time. Each check counts only if you get it right the first time. You need <b>${PASS}%</b> to pass, and you can try as many times as you like.</p>
+      <p>There's no coach this time. The setup has ten checks, and each one is worth ten points if you get it right the first time. You need <b>${PASS}</b> to pass, so there's room for one slip.</p>
+      <p>Your score is at the top of the screen and updates as you go. You can try as many times as you like.</p>
       ${startBtns()}<p class="fine">This is a practice copy with made-up member details. Nothing here touches a real record.</p></div></div>`);
     wireStart(o, () => { startedAt = Date.now(); Voice.say('d_intro_' + id); });
   }

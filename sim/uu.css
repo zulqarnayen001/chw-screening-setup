@@ -324,3 +324,32 @@ body.film #content { scrollbar-width: none; } body.film #content::-webkit-scroll
 .ffull .tcard span { font-size: 18px; color: #55657a; }
 .rot { display: none; }
 @media (orientation: portrait) and (max-width: 700px) { body.prac .rot { display: grid; place-items: center; position: fixed; inset: 0; z-index: 99; background: #10202f; color: #dbe5f0; text-align: center; padding: 34px; font: 500 19px/1.5 "Figtree", "Segoe UI", system-ui, sans-serif; } .rot b { display: block; color: #fff; font-size: 24px; margin-bottom: 10px; } }
+
+/* scored practice: the live first-try score in the top bar, and each check's result on the task card */
+#bar .sc { margin-left: auto; display: flex; align-items: center; gap: 11px; white-space: nowrap; }
+#bar .sc-l { font-size: 13.5px; font-weight: 700; color: #b9c8d8; }
+#bar .pips { display: flex; gap: 5px; align-items: center; }
+#bar .pips i { box-sizing: border-box; width: 23px; height: 23px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); display: grid; place-items: center; font-style: normal; font-size: 13px; line-height: 1; font-weight: 800; color: #fff; }
+#bar .pips i.ok { background: #2aa772; border-color: #2aa772; color: #fff; }
+#bar .pips i.no { background: #f2b33d; border-color: #f2b33d; color: #3a2500; }
+#bar .pips i.pop { animation: pip .5s cubic-bezier(.3,1.6,.5,1); }
+#bar .sc-n { font-size: 13.5px; color: #b9c8d8; font-variant-numeric: tabular-nums; } #bar .sc-n b { font-size: 20px; font-weight: 800; color: #fff; margin-right: 2px; }
+#bar .sc-p { font-size: 12.5px; font-weight: 700; padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,.1); color: #d5e0ec; }
+#bar .sc-p.under { background: rgba(242,179,61,.22); color: #ffd98a; } #bar .sc-p.won { background: rgba(60,190,130,.25); color: #8fe3bc; }
+@keyframes pip { 0% { transform: scale(.4); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.chk-box { margin: 11px 0 0; border: 1px solid #d8e0ea; border-radius: 10px; background: #fff; padding: 8px 12px 9px; }
+.chk-h { display: flex; justify-content: space-between; align-items: center; min-height: 22px; margin-bottom: 3px; }
+.chk-h span { font-size: 11.5px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; color: #5b6b7d; }
+.chk-h button { border: 0; background: none; padding: 2px 0; font: inherit; font-size: 14px; font-weight: 700; color: #2466d6; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.chk-h button:focus-visible, .c-ic:focus-visible { outline: 3px solid #1a5fd0; outline-offset: 2px; }
+.chk-idle { margin: 0; font-size: 15.5px; line-height: 1.4; color: #33414f; }
+.chk { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 16px; line-height: 1.25; }
+.chk + .chk { border-top: 1px solid #eef2f6; }
+.chk i { flex: none; width: 23px; height: 23px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; font-weight: 800; color: #fff; background: #1f8f5c; }
+.chk.no i { background: #f2b33d; color: #3a2500; }
+.chk span { flex: 1; min-width: 0; font-weight: 700; } .chk small { display: block; font-size: 14px; font-weight: 500; color: #5b6b7d; }
+.chk em { flex: none; font-style: normal; font-weight: 800; font-size: 15.5px; color: #14573a; font-variant-numeric: tabular-nums; } .chk.no em { color: #7a5200; }
+.chk-box.new .chk { animation: fbin .32s ease both; }
+.chk-note { margin: 7px 0 0; font-size: 14.5px; line-height: 1.4; color: #33414f; background: #edf1f6; border-radius: 7px; padding: 7px 10px; }
+.coach.do .c-ic { border-color: #d8e0ea; } .coach.do .c-ic:hover { background: #eaf1fd; }
+@media (prefers-reduced-motion: reduce) { #bar .pips i.pop, .chk-box.new .chk { animation: none; } }
